@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>flow</title>
+<style>html,body{margin:0;background:#0b1014}#log{color:#9ff0c8;font:11px/1.5 monospace;padding:8px;white-space:pre-wrap}#c{position:absolute;left:-9999px}</style>
+</head>
+<body>
+<pre id="log">run</pre>
+<canvas id="c"></canvas>
+<script src="../src/vendor/fish-designs.js"></script>
+<script src="../src/vendor/catalog.js"></script>
+<script src="../src/vendor/art.js"></script>
+<script src="../src/game.js"></script>
+<script>
+  var out = [];
+  var caught = [];
+  var g = window.SnowFishing.create(document.getElementById("c"), {
+    onCatch: function (r, sp) { caught.push({ r: r, sp: sp }); }
+  });
+  function ok(name, cond, extra) {
+    out.push((cond ? "PASS " : "FAIL ") + name + (extra ? "  " + extra : ""));
+    document.getElementById("log").textContent = out.join("\n");
+  }
+  function after(sec) { g.debug.step(sec); return g.state(); }
+
+  g.start();
+
+  try {
+    ok("初始 idle", g.state().phase === "idle", g.state().phase);
+    g.press();
+    ok("按下进入蓄力", g.state().phase === "charge");
+    after(0.8);
+    var pw = g.state().power;
+    ok("蓄力值递增", pw > 0.1 && pw < 1, "power=" + pw.toFixed(2));
+    g.release();
+    ok("松开抛竿", g.state().phase === "cast", g.state().phase);
+    after(0.55);
+    ok("落水进入等待", g.state().phase === "wait", g.state().phase + " bobX=" + g.state().bob.x.toFixed(0));
+
+    g.debug.jump("bite", 0.7);
+    var s1 = g.state();
+    ok("咬钩生成鱼", s1.phase === "bite" && !!s1.fish && !!s1.species, s1.species && s1.species.name);
+    ok("咬钩窗口在 1.0-1.45s", s1.bite > 0.95 && s1.bite <= 1.45, "window=" + s1.bite.toFixed(2));
+
+    g.press();
+    ok("点击收线进入溜鱼", g.state().phase === "fight");
+    var d0 = g.state().dist;
+    var t0 = g.state().tension;
+    after(1.0);
+    ok("按住收线：距离变短", g.state().dist < d0, d0.toFixed(1) + " -> " + g.state().dist.toFixed(1));
+    ok("按住收线：张力上升", g.state().tension > t0, t0.toFixed(2) + " -> " + g.state().tension.toFixed(2));
+
+    var t1 = g.state().tension;
+    g.release();
+    after(0.8);
+    ok("松手：张力回落", g.state().tension < t1, t1.toFixed(2) + " -> " + g.state().tension.toFixed(2));
+    ok("松手：鱼拉远", g.state().dist > 0);
+
+    g.debug.jump("fight", 0.7);
+    g.debug.set({ dist: 0.6, tension: 0.5 });
+    g.press();
+    after(1.6);
+    ok("距离归零后上岸", g.state().phase === "landed" || g.state().phase === "idle", g.state().phase);
+    ok("上岸回调触发", caught.length === 1, "catches=" + caught.length);
+    if (caught.length) ok("鱼获含名称与价值", !!caught[0].sp.name && caught[0].r.value > 0, caught[0].sp.name + " +" + caught[0].r.value);
+    after(3);
+    ok("展示后回到 idle", g.state().phase === "idle", g.state().phase);
+
+    g.debug.jump("fight", 0.7);
+    g.debug.set({ tension: 1.4, over: 0 });
+    after(0.6);
+    ok("张力过载断线", g.state().phase === "lost" && g.state().message === "线断了", g.state().phase + "/" + g.state().message);
+
+    g.debug.jump("fight", 0.7);
+    g.release();
+    g.debug.set({ tension: 0, slack: 0 });
+    after(2.0);
+    ok("松线太久脱钩", g.state().phase === "lost" && g.state().message === "鱼脱钩了", g.state().phase + "/" + g.state().message);
+
+    g.debug.set({ phase: "idle", message: "" });
+    g.debug.jump("bite", 0.7);
+    g.debug.set({ bite: 0.01 });
+    after(0.1);
+    ok("咬钩未收线跑鱼", g.state().phase === "lost", g.state().phase + "/" + g.state().message);
+
+    var fails = out.filter(function (l) { return l.indexOf("FAIL") === 0; }).length;
+    out.push("== " + (fails ? fails + " 项失败" : "全部通过") + " ==");
+    document.getElementById("log").textContent = out.join("\n");
+    document.title = fails ? "FAIL " + fails : "ALL PASS";
+  } catch (e) {
+    out.push("THROW " + e.message);
+    out.push(String(e.stack || "").split("\n").slice(0, 5).join("\n"));
+    document.getElementById("log").textContent = out.join("\n");
+    document.title = "THROW";
+  }
+</script>
+</body>
+</html>

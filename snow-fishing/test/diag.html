@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>diag</title>
+<style>
+  html,body{margin:0;background:#000}
+  #c{display:block;width:100%;aspect-ratio:340/210;image-rendering:pixelated}
+  #log{position:fixed;left:0;top:0;right:0;z-index:9;margin:0;padding:4px;background:rgba(0,0,0,.82);color:#8fe;font:10px/1.35 monospace;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<pre id="log">boot</pre>
+<canvas id="c"></canvas>
+<script src="../src/vendor/fish-designs.js"></script>
+<script src="../src/vendor/catalog.js"></script>
+<script src="../src/vendor/art.js"></script>
+<script src="../src/game.js"></script>
+<script>
+  var log = document.getElementById("log");
+  var lines = ["boot"];
+  function say(t) { lines.push(String(t)); log.textContent = lines.join("\n"); }
+  window.onerror = function (m, s, l, col, e) {
+    say("ERR " + m + " @" + l + ":" + col);
+    if (e && e.stack) say(String(e.stack).split("\n").slice(0, 5).join("\n"));
+    return true;
+  };
+  say("has game=" + !!window.SnowFishing + " Sea=" + (window.Sea ? window.Sea.fish.length : "null") +
+      " designs=" + (window.FishDesigns ? window.FishDesigns.length : "null") +
+      " Art=" + (window.Art ? Object.keys(window.Art).join("/") : "null"));
+  try {
+    var cv = document.getElementById("c");
+    var F = window.SnowFishing.create(cv, {});
+    say("created cw=" + cv.clientWidth + " ch=" + cv.clientHeight + " w=" + cv.width + " h=" + cv.height);
+    F.start();
+    var phase = decodeURIComponent((location.hash || "#bite").slice(1));
+    F.debug.jump(phase, 0.72);
+    say("jump phase=" + F.state().phase + " species=" + (F.state().species ? F.state().species.name : "null"));
+    var off = document.createElement("canvas");
+    off.width = 128; off.height = 80;
+    window.Art.fish(off, F.state().species, "normal", 0.2);
+    say("Art.fish ok");
+  } catch (e) {
+    say("THROW " + e.message);
+    say(String(e.stack || "").split("\n").slice(0, 6).join("\n"));
+  }
+</script>
+</body>
+</html>

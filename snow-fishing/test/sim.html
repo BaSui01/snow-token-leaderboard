@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>sim</title>
+<style>html,body{margin:0;background:#0b1014}#log{color:#9ff0c8;font:11px/1.45 monospace;padding:8px;white-space:pre-wrap}#c{position:absolute;left:-9999px}</style>
+</head>
+<body>
+<pre id="log">run</pre>
+<canvas id="c"></canvas>
+<script src="../src/vendor/fish-designs.js"></script>
+<script src="../src/vendor/catalog.js"></script>
+<script src="../src/vendor/art.js"></script>
+<script src="../src/game.js"></script>
+<script>
+  var g = window.SnowFishing.create(document.getElementById("c"), { onCatch: function () {} });
+  g.start();
+
+  function reset() {
+    g.debug.set({ phase: "idle", fish: null, species: null, message: "", messageT: 0, streak: 0, dist: 0, tension: 0.3, over: 0, slack: 0, reel: false });
+    g.debug.jump("bite", 0.72);
+    g.press();
+  }
+
+  function play(high, low, limit) {
+    reset();
+    var t = 0;
+    var held = true;
+    while (t < (limit || 25)) {
+      var S = g.state();
+      if (S.phase === "landed") return { ok: true, t: t };
+      if (S.phase === "idle") return { ok: true, t: t };
+      if (S.phase === "lost") return { ok: false, t: t, why: S.message };
+      if (S.tension > high && held) { g.release(); held = false; }
+      else if (S.tension < low && !held) { g.press(); held = true; }
+      g.debug.step(1 / 60);
+      t += 1 / 60;
+    }
+    return { ok: false, t: t, why: "超时" };
+  }
+
+  function batch(name, high, low, n) {
+    var wins = 0;
+    var times = [];
+    var why = {};
+    for (var i = 0; i < n; i++) {
+      var r = play(high, low);
+      if (r.ok) { wins++; times.push(r.t); }
+      else why[r.why] = (why[r.why] || 0) + 1;
+    }
+    times.sort(function (a, b) { return a - b; });
+    var avg = times.reduce(function (a, b) { return a + b; }, 0) / (times.length || 1);
+    var p50 = times[Math.floor(times.length / 2)] || 0;
+    return name + "  " + wins + "/" + n + " 胜 (" + Math.round(wins / n * 100) + "%)  平均 " + avg.toFixed(1) + "s  P50 " + p50.toFixed(1) + "s" +
+      (Object.keys(why).length ? "  失败: " + JSON.stringify(why) : "");
+  }
+
+  var out = [];
+  out.push(batch("激进 0.9/0.6", 0.9, 0.6, 120));
+  out.push(batch("常规 0.82/0.55", 0.82, 0.55, 150));
+  out.push(batch("保守 0.7/0.45", 0.7, 0.45, 150));
+  out.push(batch("迟钝 0.93/0.3", 0.93, 0.3, 120));
+
+  reset();
+  var tick = 0;
+  while (tick < 10) {
+    var S = g.state();
+    if (S.phase === "lost" || S.phase === "idle") break;
+    g.debug.step(1 / 60);
+    tick += 1 / 60;
+  }
+  out.push("一直按住不放: " + (g.state().phase === "lost" ? "断线 " + g.state().message : "未断") + " @" + tick.toFixed(1) + "s 张力=" + g.state().tension.toFixed(2));
+
+  document.getElementById("log").textContent = out.join("\n");
+  document.title = "DONE";
+</script>
+</body>
+</html>

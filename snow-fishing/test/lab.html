@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>fishing lab</title>
+<style>
+  html, body { margin: 0; background: #0f1418; }
+  #diag { position: fixed; left: 0; top: 0; color: #9fe; font: 9px monospace; z-index: 9; }
+  #c { display: block; width: 100%; aspect-ratio: 340 / 210; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<pre id="diag"></pre>
+<canvas id="c" tabindex="0"></canvas>
+<script src="../src/vendor/fish-designs.js"></script>
+<script src="../src/vendor/catalog.js"></script>
+<script src="../src/vendor/art.js"></script>
+<script src="../src/game.js"></script>
+<script>
+  var errs = [];
+  window.onerror = function (m, s, l, c, e) {
+    errs.push(m + " @" + l + ":" + c + (e && e.stack ? "\n" + e.stack.split("\n").slice(0, 3).join(" | ") : ""));
+    document.getElementById("diag").textContent = "ERR " + errs.join("\n");
+  };
+  try {
+    var cv = document.getElementById("c");
+    var F = window.SnowFishing.create(cv, {
+      onPhase: function (S) { window.__phase = S.phase; window.__state = S; },
+      onTick: function (S) { window.__state = S; },
+      onCatch: function (r, sp, streak) { window.__lastCatch = { record: r, species: sp, streak: streak }; }
+    });
+    window.__game = F;
+    F.start();
+    var phase = decodeURIComponent((location.hash || "#idle").slice(1));
+    var power = Number(new URLSearchParams(location.search).get("p") || 0.72);
+    if (phase !== "idle") {
+      F.debug.jump(phase, power);
+      if (phase === "fight") F.debug.step(0.8);
+      if (phase === "bite") F.debug.step(0.15);
+      if (phase === "wait") F.debug.step(0.3);
+    }
+    document.getElementById("diag").textContent =
+      "phase=" + (window.__phase || "?") + " cw=" + cv.clientWidth + " ch=" + cv.clientHeight +
+      " w=" + cv.width + " h=" + cv.height + " dpr=" + devicePixelRatio +
+      " err=" + errs.length;
+    window.__ready = true;
+  } catch (e) {
+    document.getElementById("diag").textContent = "THROW " + (e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e);
+  }
+</script>
+</body>
+</html>

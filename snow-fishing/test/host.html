@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>host mock</title>
+<style>
+  :root {
+    --bg-secondary: #1b1f24;
+    --bg-primary: #14181c;
+    --border-light: #2c333a;
+    --text-primary: #e6edf3;
+    --text-secondary: #9aa7b2;
+    --text-tertiary: #6f7c88;
+    --radius-lg: 12px;
+    --island-shadow: 0 16px 40px rgba(0, 0, 0, .5);
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg-primary); color: var(--text-primary); font: 13px/1.5 system-ui, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #topbar { display: flex; align-items: center; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--border-light); }
+  #topbar .trail { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  #main { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
+  #composer { margin: 0 auto 18px; width: 100%; max-width: 720px; border: 1px solid var(--border-light); border-radius: 14px; background: var(--bg-secondary); }
+  #composer .row { display: flex; align-items: center; gap: 6px; padding: 8px 10px; }
+  #composer .grow { flex: 1; height: 20px; color: var(--text-tertiary); }
+  [data-snow-slot="chat.input.actions"] { display: flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar"><span>会话</span><div class="trail" data-snow-slot="topbar.actions"></div></div>
+  <div id="main">聊天区（宿主模拟）</div>
+  <div id="composer" data-snow-anchor="chat.input" style="max-width: var(--composer-w, 720px)">
+    <div class="row">
+      <div class="grow">输入点什么…</div>
+      <div data-snow-slot="chat.input.actions"></div>
+    </div>
+  </div>
+</div>
+<script>
+  var values = {};
+  window.GM_getValue = function (k, d) { return k in values ? values[k] : d; };
+  window.GM_setValue = function (k, v) { values[k] = v; };
+  var listeners = {};
+  window.snow = {
+    context: { view: "chat", isStreaming: false, theme: "dark" },
+    style: function (css) {
+      var s = document.createElement("style");
+      s.textContent = css;
+      document.head.appendChild(s);
+    },
+    slots: {},
+    slot: function (name) {
+      if (!this.slots[name]) this.slots[name] = document.querySelector('[data-snow-slot="' + name + '"]');
+      return this.slots[name];
+    },
+    anchor: function (name) { return document.querySelector('[data-snow-anchor="' + name + '"]'); },
+    on: function (name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
+    onCleanup: function (fn) { window.__cleanup = fn; },
+    client: {},
+    __emit: function (name, arg) { (listeners[name] || []).forEach(function (f) { f(arg); }); }
+  };
+</script>
+<script src="../snow-fishing.user.js"></script>
+<script>
+  window.addEventListener("load", function () {
+    var qw = new URLSearchParams(location.search).get("w");
+    if (qw) document.documentElement.style.setProperty("--composer-w", qw + "px");
+    setTimeout(function () {
+      var btn = window.SnowFishingUI.button();
+      if (!btn) { document.title = "NO BUTTON"; return; }
+      btn.setAttribute("data-ready", "1");
+      var phase = decodeURIComponent((location.hash || "#panel").slice(1));
+      if (phase === "panel") {
+        window.SnowFishingUI.open();
+      } else if (phase === "fight" || phase === "bite" || phase === "wait" || phase === "landed") {
+        window.SnowFishingUI.open();
+        var g = window.SnowFishingUI.game();
+        g.debug.jump(phase, 0.72);
+        if (phase === "fight") g.debug.step(0.6);
+        if (phase === "bite") g.debug.step(0.1);
+      } else if (phase === "stream") {
+        snow.__emit("stream-start");
+        window.SnowFishingUI.open();
+      }
+      document.title = "READY " + phase;
+    }, 700);
+  });
+</script>
+</body>
+</html>

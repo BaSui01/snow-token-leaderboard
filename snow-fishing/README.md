@@ -1,0 +1,89 @@
+# 摸鱼 · 等待钓鱼（snow-fishing）
+
+Snow App 客户端脚本插件（`@snow-target client`）。等 AI 生成的时候抛两竿：蓄力抛竿、浮标下沉咬钩、按住收线、鱼发力时松手，来回收线把鱼遛到船边。
+
+按钮挂在顶栏右上角的 `topbar.actions` 插槽（找不到时回退到输入框的 `chat.input.actions`）。浮层默认定在按钮下方右对齐，拖标题栏可以放到任意位置，双击标题栏回到按钮下方。
+
+```
+snow-fishing/
+  snow-fishing.user.js   # 构建产物，安装这个
+  build.mjs              # 拼装 vendor + game + ui
+  src/
+    vendor/              # 移植的鱼种数据与程序化绘鱼（MIT）
+    game.js              # 抛竿 / 咬钩 / 收线 / 溜鱼状态机与 canvas 场景
+    ui.js                # 插槽按钮、浮层、流式联动、GM 存档
+  test/
+    flow.html            # 状态机断言（15 项，截图看 PASS/FAIL）
+    host.html            # 模拟宿主：插槽 + snow API mock
+    lab.html             # 单场景调试（#idle/#charge/#wait/#bite/#fight/#landed）
+    shots/               # 已验收截图
+```
+
+## 玩法
+
+| 阶段 | 操作 | 手感 |
+| --- | --- | --- |
+| 抛竿 | 点一下画布或按空格开始，按住蓄力，松手甩出去 | 蓄力条来回摆，抛得越远稀有鱼权重越高 |
+| 等待 | 松手后浮标落水，等鱼讯 | 水面有试探性小涟漪；AI 生成中咬钩更快 |
+| 咬钩 | 浮标猛沉、出现黄色感叹号，点一下收线 | 窗口 1.0–1.45 秒，稀有鱼略短 |
+| 溜鱼 | 按住收线，鱼发力时松手 | 张力条 20%–88% 是安全区，超过 1 持续 0.55 秒断线，低于 0.1 持续 1.5 秒脱钩 |
+| 结算 | 鱼跃出水面，右上角出示名称、性状、长度、重量、价值 | 连竿 3 条起价值 ×1.2 |
+
+窗口操作：
+
+- 拖标题栏移动浮层，位置随 `GM_setValue` 存档，重开应用还在原处；
+- 双击标题栏回到按钮下方；
+- 窗口缩小或换显示器后自动夹回可视区域；
+- 关闭浮层即停止渲染，重开从上次位置展开。
+
+鱼种共 100 种，分 5 个栖息地、5 档稀有度，4 种性状（普通 / 异色 / 荧光 / 炫彩）。图鉴、今日鱼获、单条最高价值走 `GM_getValue` 存档。
+
+难度实测（`test/sim.html` 批量模拟，每档 120–150 局，完美按张力阈值松手）：
+
+```
+激进 0.9/0.6   100% 胜  平均 4.7s
+常规 0.82/0.55 100% 胜  平均 4.6s
+保守 0.7/0.45  100% 胜  平均 5.4s
+迟钝 0.93/0.3  100% 胜  平均 5.0s
+一直按住不放    2.2s 断线（张力 1.35）
+```
+
+阈值指张力高于前者松手、低于后者按住；人类有反应延迟，实际成功率低于此表，但「按住不放会断线、鱼发力要松手」的规则仍然成立。
+
+## 与流式联动
+
+脚本监听 `snow.on('stream-start' | 'stream-end')`：
+
+- 面板打开且处于空闲时，AI 开始输出会自动抛竿；
+- 生成期间咬钩等待从 4.2–9.2 秒缩到 1.3–3.4 秒；
+- 面板标题旁的小圆点在生成中亮起；
+- 结束时不打断正在进行的溜鱼。
+
+## 安装
+
+```text
+config-manage action=set scope=userscripts key="new" value={sourcePath: "F:\\desktop\\code\\snow-plugins\\snow-fishing\\snow-fishing.user.js"}
+```
+
+或在「插件 → 脚本插件」里导入 `.user.js`。脚本以 `@snow-scope global` 常驻，重开应用后注入；按钮挂在 `chat.input.actions` 插槽，切换视图后自动重挂。
+
+## 构建与自检
+
+```text
+node snow-fishing/build.mjs
+node --check snow-fishing/snow-fishing.user.js
+```
+
+- `test/flow.html`：15 项状态机断言，覆盖蓄力、抛竿、落水、咬钩窗口、收线张力、上岸回调、断线、脱钩、跑鱼。
+- `test/host.html#panel`：模拟宿主插槽，验证按钮挂载与浮层定位。
+- `test/shots/`：各阶段与模拟宿主的验收截图。
+
+## 来源与许可
+
+鱼种数据、鱼体绘制与咬钩张力曲线移植自 [AmethystineAlpaca/thank-you-for-the-fish](https://github.com/AmethystineAlpaca/thank-you-for-the-fish)（MIT），只取代码，不引用其位图资源。本插件沿用 CC BY-NC-SA 4.0。
+
+## 限制
+
+- 浮层固定 340 逻辑像素宽，右栏窄于该宽度时按视口收窄，canvas 内的像素文字会等比缩小；
+- 咬钩节奏与 AI 生成速度无关，只区分「生成中 / 空闲」两档；
+- 关闭面板即停止渲染循环，进度不保留（鱼获已入存档）。
