@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>features</title>
+<style>
+  :root{--bg-secondary:#1b1f24;--bg-primary:#14181c;--border-light:#2c333a;--text-primary:#e6edf3;--text-secondary:#9aa7b2;--text-tertiary:#6f7c88;--radius-lg:12px;--island-shadow:0 16px 40px rgba(0,0,0,.5)}
+  html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-primary);font:13px/1.5 system-ui,sans-serif}
+  #app{display:flex;flex-direction:column;height:100%}
+  #topbar{display:flex;align-items:center;height:40px;padding:0 10px;border-bottom:1px solid var(--border-light)}
+  #topbar .trail{margin-left:auto;display:flex;align-items:center;gap:6px}
+  #main{flex:1;display:flex;align-items:center;justify-content:center;color:var(--text-tertiary)}
+  #composer{margin:0 auto 18px;width:100%;max-width:420px;border:1px solid var(--border-light);border-radius:14px;background:var(--bg-secondary)}
+  #composer .row{display:flex;align-items:center;gap:6px;padding:8px 10px}
+  #composer .grow{flex:1;height:20px;color:var(--text-tertiary)}
+  #log{position:fixed;left:0;bottom:0;right:0;z-index:400;margin:0;padding:6px;background:rgba(0,0,0,.86);color:#9ff0c8;font:10px/1.4 monospace;white-space:pre-wrap;max-height:46vh;overflow:auto}
+</style>
+</head>
+<body>
+<pre id="log">run</pre>
+<div id="app">
+  <div id="topbar"><span>会话</span><div class="trail" data-snow-slot="topbar.actions"></div></div>
+  <div id="main">聊天区</div>
+  <div id="composer" data-snow-anchor="chat.input">
+    <div class="row"><div class="grow">输入点什么…</div><div data-snow-slot="chat.input.actions"></div></div>
+  </div>
+</div>
+<script>
+  var values = {};
+  window.GM_getValue = function (k, d) { return k in values ? values[k] : d; };
+  window.GM_setValue = function (k, v) { values[k] = v; };
+  values["snowfishing.save.v1"] = JSON.stringify({
+    total: 5,
+    best: 400,
+    dex: { "0": 2, "25": 1, "70": 3 },
+    dexMeta: { "0": { n: 2, w: 210, v: 80 }, "25": { n: 1, w: 60, v: 30 }, "70": { n: 3, w: 800, v: 400 } },
+    streakBest: 2
+  });
+  var listeners = {};
+  window.snow = {
+    context: { view: "chat", isStreaming: false },
+    style: function (css) { var s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); },
+    slot: function (n) { return document.querySelector('[data-snow-slot="' + n + '"]'); },
+    anchor: function (n) { return document.querySelector('[data-snow-anchor="' + n + '"]'); },
+    on: function (n, f) { (listeners[n] = listeners[n] || []).push(f); },
+    onCleanup: function (f) { window.__cleanup = f; },
+    client: {},
+    emit: function (n) { (listeners[n] || []).forEach(function (f) { f(); }); }
+  };
+</script>
+<script src="../snow-fishing.user.js"></script>
+<script>
+  var out = [];
+  function say(t) { out.push(t); document.getElementById("log").textContent = out.join("\n"); }
+  function ok(name, cond, extra) { say((cond ? "PASS " : "FAIL ") + name + (extra ? "  " + extra : "")); }
+  function key(target, opts) {
+    target.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ bubbles: true, cancelable: true }, opts)));
+  }
+
+  setTimeout(function () {
+    window.SnowFishingUI.open();
+    var panel = document.querySelector(".sf-panel");
+    ok("浮层已打开", !!panel);
+
+    var opts = panel.querySelector(".sf-opts");
+    ok("设置按钮存在", !!opts);
+    opts.click();
+    var pop = panel.querySelector(".sf-pop");
+    ok("设置弹层展开", !pop.hidden);
+
+    var range = panel.querySelector(".sf-range");
+    ok("透明度滑块默认 100", range.value === "100", "value=" + range.value);
+    range.value = "70";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    ok("透明度应用到面板", parseFloat(panel.style.opacity) === 0.7, "opacity=" + panel.style.opacity);
+    ok("透明度写入存档", String(values["snowfishing.opacity.v1"]) === "70", String(values["snowfishing.opacity.v1"]));
+    ok("数值标签同步", panel.querySelector(".sf-val").textContent === "70%");
+
+    var keyBtn = panel.querySelector(".sf-key");
+    ok("老板键默认值", keyBtn.textContent === "Ctrl + Shift + H", keyBtn.textContent);
+    keyBtn.click();
+    ok("进入录制态", keyBtn.getAttribute("data-rec") === "1");
+    key(panel, { key: "g", ctrlKey: true, altKey: true });
+    ok("录制为新组合键", keyBtn.textContent === "Ctrl + Alt + G", keyBtn.textContent);
+    ok("组合键写入存档", String(values["snowfishing.hotkey.v1"]) === "ctrl+alt+g", String(values["snowfishing.hotkey.v1"]));
+
+    key(panel, { key: "g", ctrlKey: true, altKey: true });
+    ok("快捷键隐藏面板", panel.getAttribute("data-hidden") === "1");
+    key(panel, { key: "g", ctrlKey: true, altKey: true });
+    ok("再按一次恢复", !panel.hasAttribute("data-hidden"));
+
+    var dexBtn = panel.querySelector(".sf-dex");
+    ok("图鉴按钮可点", !!dexBtn && dexBtn.tagName === "BUTTON");
+    dexBtn.click();
+    var view = panel.querySelector(".sf-dex-view");
+    ok("图鉴打开", !view.hidden);
+    var cells = view.querySelectorAll(".sf-cell");
+    ok("图鉴列出全部鱼种", cells.length === 100, "cells=" + cells.length);
+    var unlocked = view.querySelectorAll(".sf-cell[data-locked='0']");
+    ok("已钓标记正确", unlocked.length === 3, "unlocked=" + unlocked.length);
+    var locked = view.querySelectorAll(".sf-cell[data-locked='1']");
+    ok("未钓置灰", locked.length === 97, "locked=" + locked.length);
+    ok("图鉴标题含进度", view.querySelector(".sf-dex-title").textContent.indexOf("3/100") > 0, view.querySelector(".sf-dex-title").textContent);
+    ok("未钓名称显示问号", locked[0].querySelector("b").textContent === "?");
+
+    unlocked[0].click();
+    var detail = view.querySelector(".sf-detail");
+    ok("点击已钓显示名称与次数", detail.querySelector("b").textContent.indexOf("×2") > 0, detail.querySelector("b").textContent);
+    ok("详情含最大重量与最高价值", detail.querySelector("span").textContent.indexOf("210") > 0 && detail.querySelector("span").textContent.indexOf("80") > 0, detail.querySelector("span").textContent);
+
+    locked[0].click();
+    ok("点击未钓显示未发现", detail.querySelector("b").textContent === "未发现", detail.querySelector("b").textContent);
+
+    if (location.hash === "#dex") {
+      document.getElementById("log").style.display = "none";
+      document.title = "DEX";
+      return;
+    }
+
+    view.querySelector(".sf-dex-close").click();
+    ok("图鉴可关闭", view.hidden);
+
+    window.SnowFishingUI.close();
+    ok("关闭后浮层移除", !document.querySelector(".sf-panel"));
+    window.SnowFishingUI.open();
+    var p2 = document.querySelector(".sf-panel");
+    ok("重开后透明度保留", parseFloat(p2.style.opacity) === 0.7, p2.style.opacity);
+    ok("重开后按键保留", p2.querySelector(".sf-key").textContent === "Ctrl + Alt + G", p2.querySelector(".sf-key").textContent);
+    document.title = "DONE";
+  }, 700);
+</script>
+</body>
+</html>
+

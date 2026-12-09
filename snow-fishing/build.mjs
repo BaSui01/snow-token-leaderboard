@@ -7,7 +7,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const HEAD = `// ==UserScript==
 // @name         摸鱼 · 等待钓鱼
 // @namespace    kedou
-// @version      0.2.2
+// @version      0.3.0
 // @description  等 AI 生成时在顶栏钓两竿：抛竿、咬钩、收线、来回溜鱼；浮层可拖动，鱼获进图鉴。
 // @author       kedou
 // @icon         lucide:Fish
@@ -34,4 +34,5 @@ fs.writeFileSync(path.join(here, "snow-fishing.user.js"), HEAD + "\n" + body + "
 
 const stat = fs.statSync(path.join(here, "snow-fishing.user.js"));
 console.log(`snow-fishing.user.js  ${(stat.size / 1024).toFixed(1)} KB`);
+
 
