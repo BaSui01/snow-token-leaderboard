@@ -20,6 +20,8 @@ export interface PillPosition {
 }
 
 export interface HistoryCache {
+  clientId: string;
+  deviceId: string;
   latestDate: string;
   totalCount: number;
   records: AggregatedRecord[];

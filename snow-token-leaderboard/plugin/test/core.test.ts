@@ -31,6 +31,7 @@ import {
   readAllUsageRecords,
   readStoredConfig,
   resolveRangeDays,
+  resolveUsageSource,
   safeJsonParse,
   saveConfig,
   saveHistoryCache,
@@ -605,7 +606,7 @@ test("clampPosition 与位置存储持久化及清理", () => {
 
 test("mergeAggregatedHistory 与增量历史缓存读写", () => {
   clearHistoryCache();
-  assert.equal(loadHistoryCache(), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
 
   const cached = [
     {
@@ -631,9 +632,17 @@ test("mergeAggregatedHistory 与增量历史缓存读写", () => {
       errors: 0,
     },
   ];
-  saveHistoryCache({ latestDate: "2026-12-10", totalCount: 6, records: cached });
-  const loaded = loadHistoryCache();
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 6,
+    records: cached,
+  });
+  const loaded = loadHistoryCache({ clientId: "client-a", deviceId: "device-a" });
   assert.ok(loaded);
+  assert.equal(loaded.clientId, "client-a");
+  assert.equal(loaded.deviceId, "device-a");
   assert.equal(loaded.latestDate, "2026-12-10");
   assert.equal(loaded.records.length, 2);
 
@@ -668,5 +677,90 @@ test("mergeAggregatedHistory 与增量历史缓存读写", () => {
   assert.equal(merged[2].date, "2026-12-11");
 
   clearHistoryCache();
-  assert.equal(loadHistoryCache(), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+});
+
+test("loadHistoryCache 丢弃账号或设备不一致的缓存", () => {
+  clearHistoryCache();
+  const rows = [
+    {
+      date: "2026-12-10",
+      modelName: "deepseek-v4",
+      totalTokens: 900,
+      inputTokens: 350,
+      outputTokens: 100,
+      cacheReadTokens: 450,
+      cacheWriteTokens: 0,
+      requests: 5,
+      errors: 0,
+    },
+  ];
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows,
+  });
+  assert.equal(loadHistoryCache({ clientId: "client-b", deviceId: "device-a" }), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows,
+  });
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-b" }), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows,
+  });
+  assert.equal(loadHistoryCache(null), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows,
+  });
+  const kept = loadHistoryCache({ clientId: "client-a", deviceId: "device-a" });
+  assert.ok(kept);
+  assert.equal(kept.records.length, 1);
+  clearHistoryCache();
+});
+
+test("resolveUsageSource 决定增量、缓存、全量与 daily 回退", () => {
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: true, recordCount: 0 }),
+    "incremental",
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: true, recordCount: 12 }),
+    "incremental",
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: false, recordCount: 0 }),
+    "cache",
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: true, recordCount: 8 }),
+    "full",
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: true, recordCount: 0 }),
+    "daily",
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: false, recordCount: 0 }),
+    "daily",
+  );
 });

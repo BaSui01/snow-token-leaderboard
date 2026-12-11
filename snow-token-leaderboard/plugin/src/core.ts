@@ -365,13 +365,28 @@ export function clearPosition(): void {
   removeStorage(STORAGE_KEYS.position);
 }
 
-export function loadHistoryCache(): HistoryCache | null {
+export function loadHistoryCache(
+  identity?: Pick<LeaderboardConfig, "clientId" | "deviceId"> | null,
+): HistoryCache | null {
   const raw = readStorage(STORAGE_KEYS.historyCache);
   if (!raw) return null;
   const parsed = safeJsonParse<unknown>(raw, null);
   if (!isRecord(parsed)) return null;
   const latestDate = typeof parsed.latestDate === "string" ? parsed.latestDate : "";
   if (!DATE_PATTERN.test(latestDate) || !Array.isArray(parsed.records)) return null;
+  const clientId = typeof parsed.clientId === "string" ? parsed.clientId : "";
+  const deviceId = typeof parsed.deviceId === "string" ? parsed.deviceId : "";
+  const currentClientId = typeof identity?.clientId === "string" ? identity.clientId : "";
+  const currentDeviceId = typeof identity?.deviceId === "string" ? identity.deviceId : "";
+  if (
+    !clientId ||
+    !deviceId ||
+    clientId !== currentClientId ||
+    deviceId !== currentDeviceId
+  ) {
+    removeStorage(STORAGE_KEYS.historyCache);
+    return null;
+  }
   const records: AggregatedRecord[] = [];
   for (const item of parsed.records) {
     if (!isRecord(item)) continue;
@@ -391,6 +406,8 @@ export function loadHistoryCache(): HistoryCache | null {
     });
   }
   return {
+    clientId,
+    deviceId,
     latestDate,
     totalCount: toInt(parsed.totalCount),
     records,
@@ -403,6 +420,18 @@ export function saveHistoryCache(cache: HistoryCache): void {
 
 export function clearHistoryCache(): void {
   removeStorage(STORAGE_KEYS.historyCache);
+}
+
+export type UsageSourceKind = "incremental" | "cache" | "full" | "daily";
+
+export function resolveUsageSource(input: {
+  hasCache: boolean;
+  readSucceeded: boolean;
+  recordCount: number;
+}): UsageSourceKind {
+  if (input.hasCache) return input.readSucceeded ? "incremental" : "cache";
+  if (input.readSucceeded && input.recordCount > 0) return "full";
+  return "daily";
 }
 
 export function mergeAggregatedHistory(

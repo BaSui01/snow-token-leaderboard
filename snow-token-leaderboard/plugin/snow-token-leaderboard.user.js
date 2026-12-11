@@ -287,13 +287,21 @@
   function clearPosition() {
     removeStorage(STORAGE_KEYS.position);
   }
-  function loadHistoryCache() {
+  function loadHistoryCache(identity) {
     const raw = readStorage(STORAGE_KEYS.historyCache);
     if (!raw) return null;
     const parsed = safeJsonParse(raw, null);
     if (!isRecord(parsed)) return null;
     const latestDate = typeof parsed.latestDate === "string" ? parsed.latestDate : "";
     if (!DATE_PATTERN.test(latestDate) || !Array.isArray(parsed.records)) return null;
+    const clientId = typeof parsed.clientId === "string" ? parsed.clientId : "";
+    const deviceId = typeof parsed.deviceId === "string" ? parsed.deviceId : "";
+    const currentClientId = typeof identity?.clientId === "string" ? identity.clientId : "";
+    const currentDeviceId = typeof identity?.deviceId === "string" ? identity.deviceId : "";
+    if (!clientId || !deviceId || clientId !== currentClientId || deviceId !== currentDeviceId) {
+      removeStorage(STORAGE_KEYS.historyCache);
+      return null;
+    }
     const records = [];
     for (const item of parsed.records) {
       if (!isRecord(item)) continue;
@@ -313,6 +321,8 @@
       });
     }
     return {
+      clientId,
+      deviceId,
       latestDate,
       totalCount: toInt(parsed.totalCount),
       records
@@ -323,6 +333,11 @@
   }
   function clearHistoryCache() {
     removeStorage(STORAGE_KEYS.historyCache);
+  }
+  function resolveUsageSource(input) {
+    if (input.hasCache) return input.readSucceeded ? "incremental" : "cache";
+    if (input.readSucceeded && input.recordCount > 0) return "full";
+    return "daily";
   }
   function mergeAggregatedHistory(cached, fresh, cutoffDate) {
     const merged = [];
@@ -1555,6 +1570,7 @@
     const finish = () => {
       saveConfig(nextConfig);
       clearRank();
+      clearHistoryCache();
       dispatchWindow(EVENTS.configChanged);
       setStatus("\u5DF2\u7ED1\u5B9A\u8D26\u53F7\uFF0C\u6B63\u5728\u540C\u6B65\u2026");
       closePopover(false);
@@ -1583,6 +1599,8 @@
       deviceId: base.deviceId || generateDeviceId(),
       accountBound: true
     });
+    clearRank();
+    clearHistoryCache();
     dispatchWindow(EVENTS.configChanged);
     setStatus("\u8D26\u53F7\u5DF2\u521B\u5EFA\uFF0C\u6B63\u5728\u540C\u6B65\u2026");
     closePopover(false);
@@ -2208,21 +2226,29 @@
     renderPill();
     try {
       let aggregated = [];
-      const cache = options.forceFull ? null : loadHistoryCache();
+      const cache = options.forceFull ? null : loadHistoryCache(config);
+      const hasCache = Boolean(cache && cache.records.length > 0 && cache.latestDate);
+      let readSucceeded = false;
+      let recordCount = 0;
       try {
-        if (cache && cache.records.length > 0 && cache.latestDate) {
+        if (hasCache && cache) {
           const freshRecords = await getAllUsageRecords(cache.latestDate);
+          recordCount = freshRecords.length;
           const freshAgg = aggregateRecords(freshRecords);
           aggregated = mergeAggregatedHistory(cache.records, freshAgg, cache.latestDate);
         } else {
           const records = await getAllUsageRecords();
+          recordCount = records.length;
           if (records.length > 0) {
             aggregated = aggregateRecords(records);
           }
         }
+        readSucceeded = true;
         if (aggregated.length > 0) {
           const latestDate = aggregated[aggregated.length - 1].date;
           saveHistoryCache({
+            clientId: config.clientId,
+            deviceId: config.deviceId,
             latestDate,
             totalCount: aggregated.length,
             records: aggregated
@@ -2231,11 +2257,14 @@
       } catch (recordErr) {
         const message = recordErr instanceof Error ? recordErr.message : String(recordErr);
         if (/未授权/.test(message)) throw recordErr;
-        aggregated = [];
       }
-      if (aggregated.length === 0) {
+      const source = resolveUsageSource({ hasCache, readSucceeded, recordCount });
+      if (source === "cache" && cache) {
+        aggregated = cache.records.slice();
+      } else if (source === "daily") {
         const breakdown = await getUsageBreakdown();
         aggregated = buildRecordsFromBreakdown(breakdown.daily, breakdown.models);
+        if (aggregated.length > 0) clearHistoryCache();
       }
       setStatus("\u6B63\u5728\u4E0A\u62A5 " + aggregated.length + " \u6761\u6A21\u578B\u6C47\u603B\u8BB0\u5F55\u2026", 92);
       const response = await postAllBatches(config, aggregated);

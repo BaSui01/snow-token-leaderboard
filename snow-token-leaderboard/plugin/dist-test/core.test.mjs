@@ -277,13 +277,21 @@ function savePosition(pos) {
 function clearPosition() {
   removeStorage(STORAGE_KEYS.position);
 }
-function loadHistoryCache() {
+function loadHistoryCache(identity) {
   const raw = readStorage(STORAGE_KEYS.historyCache);
   if (!raw) return null;
   const parsed = safeJsonParse(raw, null);
   if (!isRecord(parsed)) return null;
   const latestDate = typeof parsed.latestDate === "string" ? parsed.latestDate : "";
   if (!DATE_PATTERN.test(latestDate) || !Array.isArray(parsed.records)) return null;
+  const clientId = typeof parsed.clientId === "string" ? parsed.clientId : "";
+  const deviceId = typeof parsed.deviceId === "string" ? parsed.deviceId : "";
+  const currentClientId = typeof identity?.clientId === "string" ? identity.clientId : "";
+  const currentDeviceId = typeof identity?.deviceId === "string" ? identity.deviceId : "";
+  if (!clientId || !deviceId || clientId !== currentClientId || deviceId !== currentDeviceId) {
+    removeStorage(STORAGE_KEYS.historyCache);
+    return null;
+  }
   const records = [];
   for (const item of parsed.records) {
     if (!isRecord(item)) continue;
@@ -303,6 +311,8 @@ function loadHistoryCache() {
     });
   }
   return {
+    clientId,
+    deviceId,
     latestDate,
     totalCount: toInt(parsed.totalCount),
     records
@@ -313,6 +323,11 @@ function saveHistoryCache(cache) {
 }
 function clearHistoryCache() {
   removeStorage(STORAGE_KEYS.historyCache);
+}
+function resolveUsageSource(input) {
+  if (input.hasCache) return input.readSucceeded ? "incremental" : "cache";
+  if (input.readSucceeded && input.recordCount > 0) return "full";
+  return "daily";
 }
 function mergeAggregatedHistory(cached, fresh, cutoffDate) {
   const merged = [];
@@ -1181,7 +1196,7 @@ test("clampPosition \u4E0E\u4F4D\u7F6E\u5B58\u50A8\u6301\u4E45\u5316\u53CA\u6E05
 });
 test("mergeAggregatedHistory \u4E0E\u589E\u91CF\u5386\u53F2\u7F13\u5B58\u8BFB\u5199", () => {
   clearHistoryCache();
-  assert.equal(loadHistoryCache(), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
   const cached = [
     {
       date: "2026-12-09",
@@ -1206,9 +1221,17 @@ test("mergeAggregatedHistory \u4E0E\u589E\u91CF\u5386\u53F2\u7F13\u5B58\u8BFB\u5
       errors: 0
     }
   ];
-  saveHistoryCache({ latestDate: "2026-12-10", totalCount: 6, records: cached });
-  const loaded = loadHistoryCache();
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 6,
+    records: cached
+  });
+  const loaded = loadHistoryCache({ clientId: "client-a", deviceId: "device-a" });
   assert.ok(loaded);
+  assert.equal(loaded.clientId, "client-a");
+  assert.equal(loaded.deviceId, "device-a");
   assert.equal(loaded.latestDate, "2026-12-10");
   assert.equal(loaded.records.length, 2);
   const fresh = [
@@ -1241,5 +1264,85 @@ test("mergeAggregatedHistory \u4E0E\u589E\u91CF\u5386\u53F2\u7F13\u5B58\u8BFB\u5
   assert.equal(merged[1].totalTokens, 900);
   assert.equal(merged[2].date, "2026-12-11");
   clearHistoryCache();
-  assert.equal(loadHistoryCache(), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+});
+test("loadHistoryCache \u4E22\u5F03\u8D26\u53F7\u6216\u8BBE\u5907\u4E0D\u4E00\u81F4\u7684\u7F13\u5B58", () => {
+  clearHistoryCache();
+  const rows = [
+    {
+      date: "2026-12-10",
+      modelName: "deepseek-v4",
+      totalTokens: 900,
+      inputTokens: 350,
+      outputTokens: 100,
+      cacheReadTokens: 450,
+      cacheWriteTokens: 0,
+      requests: 5,
+      errors: 0
+    }
+  ];
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows
+  });
+  assert.equal(loadHistoryCache({ clientId: "client-b", deviceId: "device-a" }), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows
+  });
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-b" }), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows
+  });
+  assert.equal(loadHistoryCache(null), null);
+  assert.equal(loadHistoryCache({ clientId: "client-a", deviceId: "device-a" }), null);
+  saveHistoryCache({
+    clientId: "client-a",
+    deviceId: "device-a",
+    latestDate: "2026-12-10",
+    totalCount: 1,
+    records: rows
+  });
+  const kept = loadHistoryCache({ clientId: "client-a", deviceId: "device-a" });
+  assert.ok(kept);
+  assert.equal(kept.records.length, 1);
+  clearHistoryCache();
+});
+test("resolveUsageSource \u51B3\u5B9A\u589E\u91CF\u3001\u7F13\u5B58\u3001\u5168\u91CF\u4E0E daily \u56DE\u9000", () => {
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: true, recordCount: 0 }),
+    "incremental"
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: true, recordCount: 12 }),
+    "incremental"
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: true, readSucceeded: false, recordCount: 0 }),
+    "cache"
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: true, recordCount: 8 }),
+    "full"
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: true, recordCount: 0 }),
+    "daily"
+  );
+  assert.equal(
+    resolveUsageSource({ hasCache: false, readSucceeded: false, recordCount: 0 }),
+    "daily"
+  );
 });

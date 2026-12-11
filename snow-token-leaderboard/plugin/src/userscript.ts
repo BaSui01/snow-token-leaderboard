@@ -32,6 +32,7 @@ import {
   rangeLabel,
   readAllUsageRecords,
   readStoredConfig,
+  resolveUsageSource,
   saveConfig,
   saveHistoryCache,
   savePosition,
@@ -1048,6 +1049,7 @@ function bindAccount(parsed: { clientId: string; clientSecret: string }): void {
   const finish = () => {
     saveConfig(nextConfig);
     clearRank();
+    clearHistoryCache();
     dispatchWindow(EVENTS.configChanged);
     setStatus("已绑定账号，正在同步…");
     closePopover(false);
@@ -1077,6 +1079,8 @@ function createAccount(): void {
     deviceId: base.deviceId || generateDeviceId(),
     accountBound: true,
   });
+  clearRank();
+  clearHistoryCache();
   dispatchWindow(EVENTS.configChanged);
   setStatus("账号已创建，正在同步…");
   closePopover(false);
@@ -1797,21 +1801,29 @@ async function runSync(options: { silent?: boolean; forceFull?: boolean } = {}):
   renderPill();
   try {
     let aggregated: AggregatedRecord[] = [];
-    const cache = options.forceFull ? null : loadHistoryCache();
+    const cache = options.forceFull ? null : loadHistoryCache(config);
+    const hasCache = Boolean(cache && cache.records.length > 0 && cache.latestDate);
+    let readSucceeded = false;
+    let recordCount = 0;
     try {
-      if (cache && cache.records.length > 0 && cache.latestDate) {
+      if (hasCache && cache) {
         const freshRecords = await getAllUsageRecords(cache.latestDate);
+        recordCount = freshRecords.length;
         const freshAgg = aggregateRecords(freshRecords);
         aggregated = mergeAggregatedHistory(cache.records, freshAgg, cache.latestDate);
       } else {
         const records = await getAllUsageRecords();
+        recordCount = records.length;
         if (records.length > 0) {
           aggregated = aggregateRecords(records);
         }
       }
+      readSucceeded = true;
       if (aggregated.length > 0) {
         const latestDate = aggregated[aggregated.length - 1].date;
         saveHistoryCache({
+          clientId: config.clientId,
+          deviceId: config.deviceId,
           latestDate,
           totalCount: aggregated.length,
           records: aggregated,
@@ -1820,11 +1832,14 @@ async function runSync(options: { silent?: boolean; forceFull?: boolean } = {}):
     } catch (recordErr) {
       const message = recordErr instanceof Error ? recordErr.message : String(recordErr);
       if (/未授权/.test(message)) throw recordErr;
-      aggregated = [];
     }
-    if (aggregated.length === 0) {
+    const source = resolveUsageSource({ hasCache, readSucceeded, recordCount });
+    if (source === "cache" && cache) {
+      aggregated = cache.records.slice();
+    } else if (source === "daily") {
       const breakdown = await getUsageBreakdown();
       aggregated = buildRecordsFromBreakdown(breakdown.daily, breakdown.models);
+      if (aggregated.length > 0) clearHistoryCache();
     }
     setStatus("正在上报 " + aggregated.length + " 条模型汇总记录…", 92);
     const response = await postAllBatches(config, aggregated);
