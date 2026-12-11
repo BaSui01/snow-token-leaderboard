@@ -166,12 +166,16 @@ type ModelStat struct {
 
 type ModelStatsResult struct {
 	TotalTokens int64
+	TotalModels int64
+	Truncated   bool
 	Items       []ModelStat
 }
 
 type UserModelsResult struct {
 	ClientID    string
 	TotalTokens int64
+	TotalModels int64
+	Truncated   bool
 	Items       []ModelStat
 }
 
@@ -180,7 +184,32 @@ func (s *Store) ModelStats(ctx context.Context, rng string, now time.Time) (Mode
 	if err != nil {
 		return ModelStatsResult{}, err
 	}
-	condition, args := window.clause()
+	start, end, err := s.statsBounds(ctx, window)
+	if err != nil {
+		return ModelStatsResult{}, err
+	}
+	condition, args := Window{Start: start, End: end, HasStart: true}.clause()
+
+	var totalTokens int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(total_tokens), 0) FROM usage_daily_models
+		 WHERE `+condition+` AND model_name <> ''`, args...,
+	).Scan(&totalTokens); err != nil {
+		return ModelStatsResult{}, fmt.Errorf("sum model stats tokens: %w", err)
+	}
+
+	var totalModels int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM (
+			SELECT model_name FROM usage_daily_models
+			WHERE `+condition+` AND model_name <> ''
+			GROUP BY model_name
+			HAVING SUM(total_tokens) > 0
+		)`, args...,
+	).Scan(&totalModels); err != nil {
+		return ModelStatsResult{}, fmt.Errorf("count model stats models: %w", err)
+	}
+
 	query := `SELECT model_name,
 			COALESCE(SUM(total_tokens), 0),
 			COALESCE(SUM(input_tokens), 0),
@@ -206,7 +235,7 @@ func (s *Store) ModelStats(ctx context.Context, rng string, now time.Time) (Mode
 	}
 	defer rows.Close()
 
-	result := ModelStatsResult{Items: []ModelStat{}}
+	result := ModelStatsResult{TotalTokens: totalTokens, TotalModels: totalModels, Truncated: totalModels > 200, Items: []ModelStat{}}
 	for rows.Next() {
 		var item ModelStat
 		if err := rows.Scan(
@@ -217,7 +246,6 @@ func (s *Store) ModelStats(ctx context.Context, rng string, now time.Time) (Mode
 		); err != nil {
 			return ModelStatsResult{}, fmt.Errorf("scan model stat: %w", err)
 		}
-		result.TotalTokens += item.TotalTokens
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -231,10 +259,34 @@ func (s *Store) UserModels(ctx context.Context, clientID string, rng string, now
 	if err != nil {
 		return UserModelsResult{}, err
 	}
-	condition, windowArgs := window.clause()
+	start, end, err := s.statsBounds(ctx, window)
+	if err != nil {
+		return UserModelsResult{}, err
+	}
+	condition, windowArgs := Window{Start: start, End: end, HasStart: true}.clause()
 	args := make([]any, 0, len(windowArgs)+1)
 	args = append(args, clientID)
 	args = append(args, windowArgs...)
+
+	var totalTokens int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(total_tokens), 0) FROM usage_daily_models
+		 WHERE client_id = ? AND `+condition+` AND model_name <> ''`, args...,
+	).Scan(&totalTokens); err != nil {
+		return UserModelsResult{}, fmt.Errorf("sum user models tokens: %w", err)
+	}
+
+	var totalModels int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM (
+			SELECT model_name FROM usage_daily_models
+			WHERE client_id = ? AND `+condition+` AND model_name <> ''
+			GROUP BY model_name
+			HAVING SUM(total_tokens) > 0
+		)`, args...,
+	).Scan(&totalModels); err != nil {
+		return UserModelsResult{}, fmt.Errorf("count user models: %w", err)
+	}
 
 	query := `SELECT model_name,
 			COALESCE(SUM(total_tokens), 0),
@@ -261,7 +313,7 @@ func (s *Store) UserModels(ctx context.Context, clientID string, rng string, now
 	}
 	defer rows.Close()
 
-	result := UserModelsResult{ClientID: clientID, Items: []ModelStat{}}
+	result := UserModelsResult{ClientID: clientID, TotalTokens: totalTokens, TotalModels: totalModels, Truncated: totalModels > 200, Items: []ModelStat{}}
 	for rows.Next() {
 		var item ModelStat
 		if err := rows.Scan(
@@ -272,7 +324,6 @@ func (s *Store) UserModels(ctx context.Context, clientID string, rng string, now
 		); err != nil {
 			return UserModelsResult{}, fmt.Errorf("scan user model: %w", err)
 		}
-		result.TotalTokens += item.TotalTokens
 		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {

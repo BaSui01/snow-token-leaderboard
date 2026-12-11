@@ -142,6 +142,8 @@ type modelStatView struct {
 type modelStatsResponse struct {
 	Range       string          `json:"range"`
 	TotalTokens int64           `json:"totalTokens"`
+	TotalModels int64           `json:"totalModels"`
+	Truncated   bool            `json:"truncated"`
 	Items       []modelStatView `json:"items"`
 }
 
@@ -149,6 +151,8 @@ type userModelsResponse struct {
 	ClientID    string          `json:"clientId"`
 	Range       string          `json:"range"`
 	TotalTokens int64           `json:"totalTokens"`
+	TotalModels int64           `json:"totalModels"`
+	Truncated   bool            `json:"truncated"`
 	Items       []modelStatView `json:"items"`
 }
 
@@ -192,6 +196,8 @@ func (s *server) handleModelStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, modelStatsResponse{
 		Range:       rng,
 		TotalTokens: res.TotalTokens,
+		TotalModels: res.TotalModels,
+		Truncated:   res.Truncated,
 		Items:       buildModelViews(res.Items, res.TotalTokens),
 	})
 }
@@ -217,6 +223,8 @@ func (s *server) handleUserModels(w http.ResponseWriter, r *http.Request) {
 		ClientID:    clientID,
 		Range:       rng,
 		TotalTokens: res.TotalTokens,
+		TotalModels: res.TotalModels,
+		Truncated:   res.Truncated,
 		Items:       buildModelViews(res.Items, res.TotalTokens),
 	})
 }
