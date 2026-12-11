@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" class="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f8f9" />
+    <meta name="description" content="Snow App 全站 Token 用量与模型排行榜" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310b981'/%3E%3Ctext x='16' y='23' font-size='19' font-weight='700' text-anchor='middle' fill='white' font-family='Arial,Helvetica,sans-serif'%3ES%3C/text%3E%3C/svg%3E"
+    />
+    <title>Snow Token 排行榜</title>
+    <script>
+      (function () {
+        var mode = 'system';
+        try {
+          var stored = localStorage.getItem('snow.token-leaderboard.theme.v1');
+          if (stored === 'light' || stored === 'dark' || stored === 'system') mode = stored;
+        } catch (error) {}
+        var dark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.classList.toggle('light', !dark);
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

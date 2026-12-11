@@ -1,0 +1,163 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Record struct {
+	Date             string
+	ModelName        string
+	TotalTokens      int64
+	InputTokens      int64
+	OutputTokens     int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+	Requests         int64
+	Errors           int64
+}
+
+type ReportInput struct {
+	ClientID    string
+	DeviceID    string
+	SecretHash  string
+	DisplayName string
+	Records     []Record
+}
+
+func (s *Store) Report(ctx context.Context, in ReportInput) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin report transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	timestamp := s.now().Format(time.RFC3339)
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO users (client_id, client_secret_hash, display_name, created_at, updated_at, last_reported_at)
+		 VALUES (?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(client_id) DO NOTHING`,
+		in.ClientID, in.SecretHash, in.DisplayName, timestamp, timestamp, timestamp,
+	)
+	if err != nil {
+		return fmt.Errorf("register user: %w", err)
+	}
+
+	var storedHash string
+	err = tx.QueryRowContext(ctx, `SELECT client_secret_hash FROM users WHERE client_id = ?`, in.ClientID).Scan(&storedHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("load user: %w", err)
+	}
+	if err != nil {
+		return fmt.Errorf("load user: %w", err)
+	}
+	if storedHash != in.SecretHash {
+		return ErrInvalidSecret
+	}
+
+	_, err = tx.ExecContext(ctx,
+		`UPDATE users SET display_name = ?, updated_at = ?, last_reported_at = ? WHERE client_id = ?`,
+		in.DisplayName, timestamp, timestamp, in.ClientID,
+	)
+	if err != nil {
+		return fmt.Errorf("update user: %w", err)
+	}
+
+	deviceID := in.DeviceID
+	if deviceID == "" {
+		deviceID = "legacy"
+	}
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO devices (client_id, device_id, created_at, last_reported_at)
+		 VALUES (?, ?, ?, ?)
+		 ON CONFLICT(client_id, device_id) DO UPDATE SET last_reported_at = excluded.last_reported_at`,
+		in.ClientID, deviceID, timestamp, timestamp,
+	)
+	if err != nil {
+		return fmt.Errorf("upsert device: %w", err)
+	}
+	if deviceID != "legacy" {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM usage_daily_models WHERE client_id = ? AND device_id = 'legacy'`,
+			in.ClientID,
+		); err != nil {
+			return fmt.Errorf("drop legacy usage rows: %w", err)
+		}
+	}
+
+	merged := make(map[string]Record, len(in.Records))
+	order := make([]string, 0, len(in.Records))
+	for _, record := range in.Records {
+		key := record.Date + "\x00" + record.ModelName
+		if previous, ok := merged[key]; ok {
+			previous.TotalTokens += record.TotalTokens
+			previous.InputTokens += record.InputTokens
+			previous.OutputTokens += record.OutputTokens
+			previous.CacheReadTokens += record.CacheReadTokens
+			previous.CacheWriteTokens += record.CacheWriteTokens
+			previous.Requests += record.Requests
+			previous.Errors += record.Errors
+			merged[key] = previous
+			continue
+		}
+		merged[key] = record
+		order = append(order, key)
+	}
+
+	for _, key := range order {
+		record := merged[key]
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO usage_daily_models
+				(client_id, device_id, date, model_name, total_tokens, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, requests, errors)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(client_id, device_id, date, model_name) DO UPDATE SET
+				total_tokens = excluded.total_tokens,
+				input_tokens = excluded.input_tokens,
+				output_tokens = excluded.output_tokens,
+				cache_read_tokens = excluded.cache_read_tokens,
+				cache_write_tokens = excluded.cache_write_tokens,
+				requests = excluded.requests,
+				errors = excluded.errors`,
+			in.ClientID, deviceID, record.Date, record.ModelName, record.TotalTokens, record.InputTokens,
+			record.OutputTokens, record.CacheReadTokens, record.CacheWriteTokens, record.Requests, record.Errors,
+		)
+		if err != nil {
+			return fmt.Errorf("upsert usage row: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit report transaction: %w", err)
+	}
+	return nil
+}
+
+type UserProfile struct {
+	ClientID       string
+	DisplayName    string
+	LastReportedAt string
+	Exists         bool
+}
+
+func (s *Store) User(ctx context.Context, clientID string) (UserProfile, error) {
+	var profile UserProfile
+	var lastReported sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT client_id, display_name, last_reported_at FROM users WHERE client_id = ?`, clientID,
+	).Scan(&profile.ClientID, &profile.DisplayName, &lastReported)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserProfile{}, nil
+	}
+	if err != nil {
+		return UserProfile{}, fmt.Errorf("load user: %w", err)
+	}
+	profile.Exists = true
+	if lastReported.Valid {
+		profile.LastReportedAt = lastReported.String
+	}
+	return profile, nil
+}

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Token Leaderboard smoke harness</title>
+    <style>
+      :root {
+        --bg-primary: #141414;
+        --bg-secondary: #1e1e1e;
+        --border-color: #3a3a3a;
+        --text-primary: #e6e6e6;
+        --text-secondary: #9aa0a6;
+        --accent-color: #5b9cf5;
+        --accent-green: #22c55e;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #111;
+        color: #eee;
+        font-family: system-ui, sans-serif;
+      }
+      .top-bar-main-trailing {
+        display: flex;
+        justify-content: flex-end;
+        padding: 12px;
+        border-bottom: 1px solid #333;
+      }
+      .top-bar-global-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #log {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-bar-main">
+      <div class="top-bar-main-trailing">
+        <div class="top-bar-global-actions" data-snow-slot="topbar.actions"></div>
+      </div>
+    </div>
+    <div id="log"></div>
+    <script>
+      const CONFIG_KEY = "snow.tokenLeaderboard.config.v1";
+      localStorage.setItem(
+        CONFIG_KEY,
+        JSON.stringify({
+          clientId: "11111111-2222-4333-8444-555555555555",
+          clientSecret:
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          displayName: "冒烟用户",
+          serverUrl: "http://localhost:8080",
+          range: "7d",
+          autoSync: false,
+          intervalMinutes: 10,
+        }),
+      );
+      localStorage.removeItem("snow.tokenLeaderboard.rank.v1");
+      const records = [
+        {
+          createdAt: "2026-12-09T10:00:00+08:00",
+          model: "model-a",
+          status: "ok",
+          inputTokens: 1000,
+          outputTokens: 200,
+          totalTokens: 1200,
+          cacheReadInputTokens: 600,
+          effectiveCacheReadTokens: 600,
+          nonCachedInputTokens: 400,
+          cacheCreationInputTokens: 50,
+          apiProfileName: "private-profile",
+          conversationId: "conv-private",
+          directoryId: "dir-private",
+        },
+        {
+          createdAt: "2026-12-09T11:00:00+08:00",
+          model: "model-a",
+          status: "error",
+          inputTokens: 500,
+          outputTokens: 100,
+          totalTokens: 600,
+          cacheReadInputTokens: 500,
+          effectiveCacheReadTokens: 500,
+          nonCachedInputTokens: 0,
+          cacheCreationInputTokens: 0,
+        },
+        {
+          createdAt: "2026-12-08T11:00:00+08:00",
+          model: "",
+          status: "ok",
+          inputTokens: 10,
+          outputTokens: 5,
+          totalTokens: 15,
+        },
+      ];
+      window.snow = {
+        metadata: {
+          get: async (domains, options) => {
+            const list = Array.isArray(domains) ? domains : [domains];
+            if (list.indexOf("usage") === -1) return { generatedAt: "", domains: {} };
+            const params = (options && options.params) || {};
+            const offset = Number(params.offset || 0);
+            const limit = Number(params.limit || 500);
+            const items = offset === 0 ? records.slice(0, limit) : [];
+            return {
+              generatedAt: "",
+              domains: { usage: { records: { items, total: records.length } } },
+            };
+          },
+        },
+        fetch: (url, init) => window.fetch(url, init),
+        onCleanup: (fn) => {
+          window.__cleanup = fn;
+        },
+      };
+      window.__reports = [];
+      window.__opened = [];
+      window.__events = [];
+      window.__menuCommands = [];
+      const realFetch = window.fetch;
+      window.fetch = async (url, init) => {
+        if (String(url).indexOf("/api/v1/usage/report") !== -1) {
+          window.__reports.push(JSON.parse(init.body));
+          const body = {
+            rank: 2,
+            totalUsers: 10,
+            myTokens: 1800,
+            range: "7d",
+            prevUser: {
+              displayName: "大佬A",
+              tokens: 12401800,
+              gapTokens: 12400000,
+            },
+            nextUser: { displayName: "用户B", tokens: 1000, leadTokens: 800 },
+            leaderboardUrl:
+              "http://localhost:8080/?me=11111111-2222-4333-8444-555555555555",
+            updatedAt: "2026-12-09T18:30:00+08:00",
+          };
+          return new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return realFetch(url, init);
+      };
+      window.open = (url) => {
+        window.__opened.push(String(url));
+        return null;
+      };
+      for (const name of ["config-changed", "sync-now", "rank-changed", "open-settings"]) {
+        window.addEventListener("snow-token-leaderboard:" + name, () => {
+          window.__events.push(name);
+        });
+      }
+      window.GM_addStyle = (css) => {
+        const style = document.createElement("style");
+        style.textContent = css;
+        document.head.appendChild(style);
+      };
+      window.GM_registerMenuCommand = (name, fn) => {
+        window.__menuCommands.push({ name, fn });
+      };
+    </script>
+    <script src="../snow-token-leaderboard.user.js"></script>
+  </body>
+</html>

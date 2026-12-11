@@ -1,0 +1,17 @@
+.git
+.gitignore
+.snow
+data
+*.db
+*.db-wal
+*.db-shm
+*.log
+node_modules
+**/node_modules
+web/node_modules
+web/dist
+Dockerfile
+docker-compose.yml
+.dockerignore
+README.md
+API_SPEC.md
