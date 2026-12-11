@@ -148,3 +148,135 @@ func (s *Store) statsBounds(ctx context.Context, window Window) (string, string,
 	}
 	return start, window.End, nil
 }
+
+type ModelStat struct {
+	ModelName        string
+	TotalTokens      int64
+	InputTokens      int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+	OutputTokens     int64
+	Requests         int64
+	Errors           int64
+	Users            int64
+	FirstDate        string
+	LastDate         string
+	ActiveDays       int64
+}
+
+type ModelStatsResult struct {
+	TotalTokens int64
+	Items       []ModelStat
+}
+
+type UserModelsResult struct {
+	ClientID    string
+	TotalTokens int64
+	Items       []ModelStat
+}
+
+func (s *Store) ModelStats(ctx context.Context, rng string, now time.Time) (ModelStatsResult, error) {
+	window, err := ResolveWindow(rng, now)
+	if err != nil {
+		return ModelStatsResult{}, err
+	}
+	condition, args := window.clause()
+	query := `SELECT model_name,
+			COALESCE(SUM(total_tokens), 0),
+			COALESCE(SUM(input_tokens), 0),
+			COALESCE(SUM(cache_read_tokens), 0),
+			COALESCE(SUM(cache_write_tokens), 0),
+			COALESCE(SUM(output_tokens), 0),
+			COALESCE(SUM(requests), 0),
+			COALESCE(SUM(errors), 0),
+			COUNT(DISTINCT client_id),
+			COALESCE(MIN(date), ''),
+			COALESCE(MAX(date), ''),
+			COUNT(DISTINCT date)
+		FROM usage_daily_models
+		WHERE ` + condition + ` AND model_name <> ''
+		GROUP BY model_name
+		HAVING SUM(total_tokens) > 0
+		ORDER BY SUM(total_tokens) DESC, model_name ASC
+		LIMIT 200`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return ModelStatsResult{}, fmt.Errorf("query model stats: %w", err)
+	}
+	defer rows.Close()
+
+	result := ModelStatsResult{Items: []ModelStat{}}
+	for rows.Next() {
+		var item ModelStat
+		if err := rows.Scan(
+			&item.ModelName, &item.TotalTokens, &item.InputTokens,
+			&item.CacheReadTokens, &item.CacheWriteTokens, &item.OutputTokens,
+			&item.Requests, &item.Errors, &item.Users,
+			&item.FirstDate, &item.LastDate, &item.ActiveDays,
+		); err != nil {
+			return ModelStatsResult{}, fmt.Errorf("scan model stat: %w", err)
+		}
+		result.TotalTokens += item.TotalTokens
+		result.Items = append(result.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return ModelStatsResult{}, fmt.Errorf("iterate model stats: %w", err)
+	}
+	return result, nil
+}
+
+func (s *Store) UserModels(ctx context.Context, clientID string, rng string, now time.Time) (UserModelsResult, error) {
+	window, err := ResolveWindow(rng, now)
+	if err != nil {
+		return UserModelsResult{}, err
+	}
+	condition, windowArgs := window.clause()
+	args := make([]any, 0, len(windowArgs)+1)
+	args = append(args, clientID)
+	args = append(args, windowArgs...)
+
+	query := `SELECT model_name,
+			COALESCE(SUM(total_tokens), 0),
+			COALESCE(SUM(input_tokens), 0),
+			COALESCE(SUM(cache_read_tokens), 0),
+			COALESCE(SUM(cache_write_tokens), 0),
+			COALESCE(SUM(output_tokens), 0),
+			COALESCE(SUM(requests), 0),
+			COALESCE(SUM(errors), 0),
+			1,
+			COALESCE(MIN(date), ''),
+			COALESCE(MAX(date), ''),
+			COUNT(DISTINCT date)
+		FROM usage_daily_models
+		WHERE client_id = ? AND ` + condition + ` AND model_name <> ''
+		GROUP BY model_name
+		HAVING SUM(total_tokens) > 0
+		ORDER BY SUM(total_tokens) DESC, model_name ASC
+		LIMIT 200`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return UserModelsResult{}, fmt.Errorf("query user models: %w", err)
+	}
+	defer rows.Close()
+
+	result := UserModelsResult{ClientID: clientID, Items: []ModelStat{}}
+	for rows.Next() {
+		var item ModelStat
+		if err := rows.Scan(
+			&item.ModelName, &item.TotalTokens, &item.InputTokens,
+			&item.CacheReadTokens, &item.CacheWriteTokens, &item.OutputTokens,
+			&item.Requests, &item.Errors, &item.Users,
+			&item.FirstDate, &item.LastDate, &item.ActiveDays,
+		); err != nil {
+			return UserModelsResult{}, fmt.Errorf("scan user model: %w", err)
+		}
+		result.TotalTokens += item.TotalTokens
+		result.Items = append(result.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return UserModelsResult{}, fmt.Errorf("iterate user models: %w", err)
+	}
+	return result, nil
+}
