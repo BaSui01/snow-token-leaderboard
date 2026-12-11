@@ -1,3 +1,13 @@
 node_modules/
 server/data/
 .screenshots/
+
+.env
+.env.*
+*.local
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pem
+*.key
