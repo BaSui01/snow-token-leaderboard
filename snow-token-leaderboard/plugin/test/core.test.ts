@@ -8,6 +8,9 @@ import {
   buildRecordsFromBreakdown,
   buildReportPayload,
   clampInterval,
+  clampPosition,
+  clearHistoryCache,
+  clearPosition,
   clearRank,
   decodeAccountKey,
   encodeAccountKey,
@@ -17,7 +20,10 @@ import {
   formatTokens,
   generateIdentity,
   loadConfig,
+  loadHistoryCache,
+  loadPosition,
   loadRank,
+  mergeAggregatedHistory,
   normalizeRank,
   normalizeServerUrl,
   parseHttpUrl,
@@ -27,6 +33,8 @@ import {
   resolveRangeDays,
   safeJsonParse,
   saveConfig,
+  saveHistoryCache,
+  savePosition,
   saveRank,
   todayString,
   validateConfig,
@@ -177,9 +185,9 @@ test("pillText 覆盖未配置、无缓存、第一名多人、第一名单人�
     nextUser: { displayName: "用户B", tokens: 1000000, leadTokens: 8200000 },
     updatedAt: "2026-12-09T18:30:00+08:00",
   });
-  assert.equal(pillText(first, true), "#1 · 领先 8.2M");
+  assert.equal(pillText(first, true), "第 1 名 · 领先 8.2M");
   const solo = normalizeRank({ rank: 1, totalUsers: 1, myTokens: 100, range: "today" });
-  assert.equal(pillText(solo, true), "#1");
+  assert.equal(pillText(solo, true), "第 1 名");
   const fifth = normalizeRank({
     rank: 5,
     totalUsers: 42,
@@ -187,7 +195,7 @@ test("pillText 覆盖未配置、无缓存、第一名多人、第一名单人�
     range: "7d",
     prevUser: { displayName: "大佬A", tokens: 2472400000, gapTokens: 12400000 },
   });
-  assert.equal(pillText(fifth, true), "#5 · 距上名 12.4M");
+  assert.equal(pillText(fifth, true), "第 5 名 · 距上名 12.4M");
 });
 
 test("resolveRangeDays 按范围窗口计算自然日数", () => {
@@ -571,4 +579,94 @@ test("buildRecordsFromBreakdown 空输入与无模型回退", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].modelName, "unknown");
   assert.equal(rows[0].totalTokens, 15);
+});
+
+test("clampPosition 与位置存储持久化及清理", () => {
+  clearPosition();
+  assert.equal(loadPosition(), null);
+  const clamped = clampPosition(-20, 900, 180, 26, 800, 600);
+  assert.deepEqual(clamped, { x: 6, y: 568 });
+  savePosition({ x: 120.4, y: 42.6 });
+  assert.deepEqual(loadPosition(), { x: 120, y: 43 });
+  clearPosition();
+  assert.equal(loadPosition(), null);
+
+  const saved = saveConfig({
+    ...DEFAULT_CONFIG,
+    displayName: "测试用户",
+    lockPosition: true,
+    enableEffects: false,
+  });
+  assert.equal(saved.lockPosition, true);
+  assert.equal(saved.enableEffects, false);
+  assert.equal(loadConfig().lockPosition, true);
+  assert.equal(loadConfig().enableEffects, false);
+});
+
+test("mergeAggregatedHistory 与增量历史缓存读写", () => {
+  clearHistoryCache();
+  assert.equal(loadHistoryCache(), null);
+
+  const cached = [
+    {
+      date: "2026-12-09",
+      modelName: "deepseek-v4",
+      totalTokens: 1000,
+      inputTokens: 400,
+      outputTokens: 100,
+      cacheReadTokens: 450,
+      cacheWriteTokens: 50,
+      requests: 4,
+      errors: 0,
+    },
+    {
+      date: "2026-12-10",
+      modelName: "claude-sonnet",
+      totalTokens: 500,
+      inputTokens: 200,
+      outputTokens: 50,
+      cacheReadTokens: 250,
+      cacheWriteTokens: 0,
+      requests: 2,
+      errors: 0,
+    },
+  ];
+  saveHistoryCache({ latestDate: "2026-12-10", totalCount: 6, records: cached });
+  const loaded = loadHistoryCache();
+  assert.ok(loaded);
+  assert.equal(loaded.latestDate, "2026-12-10");
+  assert.equal(loaded.records.length, 2);
+
+  const fresh = [
+    {
+      date: "2026-12-10",
+      modelName: "claude-sonnet",
+      totalTokens: 900,
+      inputTokens: 350,
+      outputTokens: 100,
+      cacheReadTokens: 450,
+      cacheWriteTokens: 0,
+      requests: 5,
+      errors: 0,
+    },
+    {
+      date: "2026-12-11",
+      modelName: "gpt-5",
+      totalTokens: 300,
+      inputTokens: 150,
+      outputTokens: 50,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 0,
+      requests: 1,
+      errors: 0,
+    },
+  ];
+  const merged = mergeAggregatedHistory(loaded.records, fresh, "2026-12-10");
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].date, "2026-12-09");
+  assert.equal(merged[1].totalTokens, 900);
+  assert.equal(merged[2].date, "2026-12-11");
+
+  clearHistoryCache();
+  assert.equal(loadHistoryCache(), null);
 });
