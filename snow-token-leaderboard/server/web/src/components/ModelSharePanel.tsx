@@ -6,6 +6,7 @@ import type { LeaderboardItem, ModelStatItem } from '../types';
 import type { ResolvedTheme } from '../hooks/useTheme';
 import type { StylePreset } from '../hooks/useUiPreferences';
 import { getChartPalette } from '../lib/chartTheme';
+import { escapeHtml } from '../lib/escape';
 import { formatPercent, formatTokens, toNumber } from '../lib/format';
 import { aggregateModelsFromItems } from '../lib/stats';
 import { ModelBadge } from './ModelBadge';
@@ -17,6 +18,7 @@ interface ModelSharePanelProps {
   loading: boolean;
   theme: ResolvedTheme;
   preset: StylePreset;
+  degraded?: boolean;
   onViewAll?: () => void;
 }
 
@@ -26,6 +28,7 @@ export function ModelSharePanel({
   loading,
   theme,
   preset,
+  degraded = false,
   onViewAll
 }: ModelSharePanelProps) {
   const chartRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +75,7 @@ export function ModelSharePanel({
         textStyle: { color: currentPalette.tooltipText, fontSize: 12 },
         formatter: (params: unknown) => {
           const item = params as { name?: string; value?: number; percent?: number };
-          return `<div style="font-weight:600">${item.name ?? ''}</div><div style="font-variant-numeric:tabular-nums">${formatTokens(item.value ?? 0)} (${(item.percent ?? 0).toFixed(1)}%)</div>`;
+          return `<div style="font-weight:600">${escapeHtml(item.name ?? '')}</div><div style="font-variant-numeric:tabular-nums">${formatTokens(item.value ?? 0)} (${(item.percent ?? 0).toFixed(1)}%)</div>`;
         }
       },
       series: [
@@ -109,10 +112,16 @@ export function ModelSharePanel({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 id="model-share-title" className="text-sm font-semibold text-ink">
-            全站模型分布
+            {degraded ? '当前页模型分布' : '全站模型分布'}
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            {totalModelCount > 0 ? `全站模型用量占比（共 ${totalModelCount} 个模型）` : '全站模型历史用量占比'}
+            {degraded
+              ? totalModelCount > 0
+                ? `当前页模型用量占比（共 ${totalModelCount} 个模型）`
+                : '当前页模型历史用量占比'
+              : totalModelCount > 0
+                ? `全站模型用量占比（共 ${totalModelCount} 个模型）`
+                : '全站模型历史用量占比'}
           </p>
         </div>
         {onViewAll ? (
@@ -134,7 +143,7 @@ export function ModelSharePanel({
         <EmptyState title="暂无模型分布" hint="等待模型数据上报" className="flex-1" />
       ) : (
         <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
-          <div ref={chartRef} className="h-[150px] w-full" aria-label="全站模型用量环形图" />
+          <div ref={chartRef} className="h-[150px] w-full" aria-label={degraded ? '当前页模型用量环形图' : '全站模型用量环形图'} />
           <ul className="space-y-2">
             {models.map((item, idx) => (
               <li key={item.modelName} className="flex items-center justify-between gap-2 text-xs">

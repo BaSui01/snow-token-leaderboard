@@ -72,6 +72,7 @@ export default function App() {
   const [board, setBoard] = useState<LeaderboardResponse | null>(null);
   const [myRank, setMyRank] = useState<RankResponse | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [modelStatsDegraded, setModelStatsDegraded] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
   const [meLoading, setMeLoading] = useState(false);
   const [statsError, setStatsError] = useState('');
@@ -84,6 +85,7 @@ export default function App() {
     let cancelled = false;
     setStatsLoading(true);
     setStatsError('');
+    setModelStatsDegraded(false);
     if (me) {
       setMyRank(null);
       setMeLoading(true);
@@ -103,12 +105,14 @@ export default function App() {
           if (!cancelled) {
             setModelStats(Array.isArray(data.items) ? data.items : []);
             setModelTotalTokens(toNumber(data.totalTokens));
+            setModelStatsDegraded(false);
           }
         })
         .catch((error: unknown) => {
           if (!cancelled && !isAbortError(error)) {
             setModelStats([]);
             setModelTotalTokens(0);
+            setModelStatsDegraded(true);
           }
         })
     ];
@@ -373,6 +377,7 @@ export default function App() {
                   loading={boardLoading && statsLoading}
                   theme={resolved}
                   preset={preset}
+                  degraded={modelStatsDegraded}
                   onViewAll={() => setActiveTab('models')}
                 />
               </div>

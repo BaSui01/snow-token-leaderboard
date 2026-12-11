@@ -293,9 +293,7 @@ export function LeaderboardTable({
                 昵称
               </th>
               <SortHeader label="总 Tokens" value="total_tokens" sortBy={sortBy} onSort={onSortBy} />
-              <th scope="col" className="px-3 py-2 text-right font-medium text-muted">
-                输入 / 输出
-              </th>
+              <SortHeader label="输入 / 输出" value="output_tokens" sortBy={sortBy} onSort={onSortBy} />
               <SortHeader label="缓存命中率" value="cache_hit_rate" sortBy={sortBy} onSort={onSortBy} />
               <SortHeader label="总请求数" value="requests" sortBy={sortBy} onSort={onSortBy} />
               <th scope="col" className="px-3 py-2 text-left font-medium text-muted">

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { ResolvedTheme } from '../hooks/useTheme';
 import type { MotionLevel, StylePreset } from '../hooks/useUiPreferences';
 
@@ -179,8 +179,9 @@ function SubtleCanvas({ preset, theme }: { preset: StylePreset; theme: ResolvedT
   );
 }
 
-export function AmbientBackground({ preset, theme, motionLevel }: AmbientBackgroundProps) {
+export const AmbientBackground = memo(function AmbientBackground({ preset, theme, motionLevel }: AmbientBackgroundProps) {
   const [webglFailed, setWebglFailed] = useState(false);
+  const handleUnsupported = useCallback(() => setWebglFailed(true), []);
 
   if (motionLevel === 'off') {
     return null;
@@ -282,7 +283,7 @@ export function AmbientBackground({ preset, theme, motionLevel }: AmbientBackgro
           <ThreeBackground
             preset={preset}
             theme={theme}
-            onUnsupported={() => setWebglFailed(true)}
+            onUnsupported={handleUnsupported}
           />
         </Suspense>
       ) : (
@@ -290,4 +291,4 @@ export function AmbientBackground({ preset, theme, motionLevel }: AmbientBackgro
       )}
     </div>
   );
-}
+});
